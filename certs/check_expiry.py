@@ -68,14 +68,14 @@ def build_message(results):
     total = sum((len(items) for items in results.values()))
 
     if not has_problems:
-        return f"Cert check: {total}/{total} ok"
+        return f"\u2705 Cert check: {total}/{total} ok"
     else:
         warn = len(results["warn"])
         findings = len(results["findings"])
         check_error = len(results["check_errors"])
         ok = len(results["ok"])
 
-        summary = f"Cert check: {warn} warn, {findings} findings, {check_error} check_errors ({ok} ok)"
+        summary = f"\u26a0\ufe0f Cert check: {warn} warn, {findings} findings, {check_error} check_errors ({ok} ok)"
 
         lines = [summary]
 
@@ -100,12 +100,15 @@ def main():
         res = check_host(host, WARN_DAYS)
         messages[res['status']].append(res)
 
-    built_messages = build_message(messages)
+    msg = build_message(messages)
 
-    print(built_messages)
+    print(msg)
 
-    # send_alert(message)
+    sent = send_alert(msg)
 
+    has_problems = any(messages[s] for s in PROBLEMS)
+
+    return 1 if has_problems or not sent else 0
 
 if __name__ == "__main__":
     sys.exit(main())
