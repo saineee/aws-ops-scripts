@@ -10,7 +10,7 @@ import requests
 from pathlib import Path
 from dotenv import load_dotenv
 
-PROBLEMS = ["warn", "findings", "check_error"]
+PROBLEMS = ["warn", "findings", "check_errors"]
 HOSTS_FILE = Path(__file__).resolve().parent / "hosts.txt"
 WARN_DAYS = 30
 load_dotenv(Path(__file__).resolve().parent / ".env")
@@ -38,13 +38,13 @@ def check_host(host, warn_days):
         else:
             return {"host": host, "status": "ok", "details": f"{days} days"}
     except ssl.SSLCertVerificationError as e:
-        return {"host": host, "status": "finding", "details": f"code {e.verify_code}: {e.verify_message}"}
+        return {"host": host, "status": "findings", "details": f"code {e.verify_code}: {e.verify_message}"}
     except socket.gaierror:
-        return {"host": host, "status": "check_error", "details": "DNS lookup failed"}
+        return {"host": host, "status": "check_errors", "details": "DNS lookup failed"}
     except TimeoutError:
-        return {"host": host, "status": "check_error", "details": "timed out"}
+        return {"host": host, "status": "check_errors", "details": "timed out"}
     except OSError as e:
-        return {"host": host, "status": "check_error", "details": str(e)}
+        return {"host": host, "status": "check_errors", "details": str(e)}
 
 
 def send_alert(message):
@@ -62,11 +62,28 @@ def send_alert(message):
 
     return True
 
-def build_message(results):
 
+def build_message(results):
     has_problems = any(results[s] for s in PROBLEMS)
+    total = sum((len(items) for items in results.values()))
+
     if not has_problems:
-        return f"Cert check: {} ok"
+        return f"Cert check: {total}/{total} ok"
+    else:
+        warn = len(results["warn"])
+        findings = len(results["findings"])
+        check_error = len(results["check_errors"])
+        ok = len(results["ok"])
+
+        summary = f"Cert check: {warn} warn, {findings} findings, {check_error} check_errors ({ok} ok)"
+
+        lines = [summary]
+
+        for status in PROBLEMS:
+            for r in results[status]:
+                lines.append(f"{r['host']} - {r['details']}")
+        return "\n".join(lines)
+
 
 def main():
     hosts = []
@@ -85,9 +102,9 @@ def main():
 
     built_messages = build_message(messages)
 
-    message = "Hi"
+    print(built_messages)
 
-    send_alert(message)
+    # send_alert(message)
 
 
 if __name__ == "__main__":
