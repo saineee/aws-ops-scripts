@@ -1,0 +1,10 @@
+policies:
+  - name: sg-open-ssh
+    description: Report SGs that have port TCP port 22 open to 0.0.0.0/0
+    resource: aws.security-group
+    filters:
+      - type: ingress
+        Ports: [22]
+        Cidr:
+          value: "0.0.0.0/0"
+
