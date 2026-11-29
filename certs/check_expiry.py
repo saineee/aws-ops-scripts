@@ -8,6 +8,7 @@ import os
 import sys
 import requests
 from pathlib import Path
+import logging
 from dotenv import load_dotenv
 
 PROBLEMS = ["warn", "findings", "check_errors"]
@@ -15,6 +16,7 @@ HOSTS_FILE = Path(__file__).resolve().parent / "hosts.txt"
 WARN_DAYS = 30
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 
 def get_days_left(host):
     ctx = ssl.create_default_context()
@@ -53,11 +55,11 @@ def send_alert(message):
     try:
         resp = requests.post(url, json={"content": message}, timeout=10)
     except requests.RequestException as e:
-        print(str(e), file=sys.stderr)
+        logging.error(str(e))
         return False
 
     if resp.status_code != 204:
-        print(f"alert failed: {resp.status_code} {resp.text}", file=sys.stderr)
+        logging.error(f"alert failed: {resp.status_code} {resp.text}")
         return False
 
     return True
@@ -97,6 +99,7 @@ def main():
             hosts.append(line)
 
     for host in hosts:
+        logging.info(f"checking {host}...")
         res = check_host(host, WARN_DAYS)
         messages[res['status']].append(res)
 
@@ -105,6 +108,10 @@ def main():
     print(msg)
 
     sent = send_alert(msg)
+    if sent:
+        logging.info("alert sent to discord")
+    else:
+        logging.info("alert failed to send to discord")
 
     has_problems = any(messages[s] for s in PROBLEMS)
 
