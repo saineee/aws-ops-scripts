@@ -1,0 +1,9 @@
+policies:
+  - name: s3-public-or-unencrypted
+    description: Report any s3 buckets that are public or unencrypted
+    resource: aws.s3
+    filters:
+      - or:
+        - type: bucket-encryption
+          state: False
+        - type: check-public-block
