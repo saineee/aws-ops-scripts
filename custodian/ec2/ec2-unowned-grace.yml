@@ -1,0 +1,41 @@
+policies:
+  - name: ec2-mark-non-compliant
+    description: Mark EC2 instances running without an Owner tag or if the owner tag is blank for stop
+    resource: aws.ec2
+    filters:
+      - "State.Name": running
+      - or:
+        - type: value
+          key: "tag:Owner"
+          value: empty
+        - type: value
+          key: "tag:Owner"
+          op: regex
+          value: '^\s*$'
+      - type: value
+        key: "tag:custodian_status"
+        value: absent
+    actions:
+      - type: mark-for-op
+        tag: custodian_status
+        op: stop
+        days: 0
+  - name: ec2-stop-marked
+    description: Stop marked EC2 instances if marked time has passed
+    resource: aws.ec2
+    filters:
+      - "State.Name": running
+      - or:
+        - type: value
+          key: "tag:Owner"
+          value: empty
+        - type: value
+          key: "tag:Owner"
+          op: regex
+          value: '^\s*$'
+      - type: marked-for-op
+        tag: custodian_status
+        op: stop
+        tz: utc
+    actions:
+      - type: stop
