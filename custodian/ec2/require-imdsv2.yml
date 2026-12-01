@@ -2,6 +2,10 @@ policies:
   - name: ec2-require-imdsv2
     description: Report EC2 instances that allow IMDSv1 (HttpTokens optional) with the metadata endpoint enabled
     resource: aws.ec2
+    mode:
+      type: periodic
+      schedule: rate(1 day)
+      role: arn:aws:iam::{account_id}:role/Custodian-IMDSv2-Role
     filters:
       - type: value
         key: "MetadataOptions.HttpTokens"
