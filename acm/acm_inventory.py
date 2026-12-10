@@ -27,7 +27,6 @@ logging.getLogger("botocore").setLevel(level=logging.WARNING)
 
 def check_account(sts) -> None:
     try:
-        sts = boto3.client("sts")
         curr_id = sts.get_caller_identity()
         curr_acc = curr_id["Account"]
     except (ClientError, BotoCoreError) as e:
@@ -89,8 +88,8 @@ for region in args.regions:
                     message += ", ".join(findings)
                     found = True
                     print(message)
+                    flagged_cnt += 1
 
-                flagged_cnt += 1
                 count += 1
 
     except (ClientError, BotoCoreError) as e:
@@ -102,7 +101,8 @@ logging.info(f"Flagged Count: {flagged_cnt}")
 if errors:
     for region, error in errors:
         logging.error(f"{region} | {error}")
-        sys.exit(2)
+
+    sys.exit(2)
 
 sys.exit(1) if found else sys.exit(0)
 def main() -> None:
