@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 
-import logging
-import boto3
 import argparse
-from botocore.exceptions import BotoCoreError, ClientError
+import logging
 import sys
 from datetime import datetime, timezone
+
+import boto3
+from botocore.exceptions import BotoCoreError, ClientError
+
+KEY_TYPES = [
+    "RSA_1024", "RSA_2048", "RSA_3072", "RSA_4096",
+    "EC_prime256v1", "EC_secp384r1", "EC_secp521r1",
+]
 
 
 def parse_args() -> argparse.Namespace:
@@ -22,9 +28,6 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
-logging.basicConfig(level=logging.INFO, format=("%(asctime)s - %(levelname)s - %(message)s"))
-logging.getLogger("botocore").setLevel(level=logging.WARNING)
-
 def check_account(sts) -> None:
     try:
         curr_id = sts.get_caller_identity()
@@ -35,78 +38,89 @@ def check_account(sts) -> None:
 
     logging.info(f"running script as {curr_acc}...")
 
-count = 0
-flagged_cnt = 0
-found = False
-errors = []
 
 def get_certs(acm) -> list[dict]:
-    pass
+    certs = []
+    paginator = acm.get_paginator("list_certificates")
 
-def findings(cert: dict, now: datetime) -> list[str]:
-    pass
+    for page in paginator.paginate(Includes={"keyTypes": KEY_TYPES}):
+        for summary in page["CertificateSummaryList"]:
+            arn = summary["CertificateArn"]
+            certs.append(acm.describe_certificate(CertificateArn=arn)["Certificate"])
 
-for region in args.regions:
-    try:
-        acm = boto3.client("acm", region_name=region)
-        paginator = acm.get_paginator("list_certificates")
+    return certs
 
-        for page in paginator.paginate(Includes={"keyTypes": [
-            "RSA_1024", "RSA_2048", "RSA_3072", "RSA_4096",
-            "EC_prime256v1", "EC_secp384r1", "EC_secp521r1",
-        ]}):
-            for summary in page["CertificateSummaryList"]:
-                arn = summary["CertificateArn"]
-                cert = acm.describe_certificate(CertificateArn=arn)["Certificate"]
-                domain = cert["DomainName"]
-                status = cert["Status"]
-                type = cert["Type"]
-                key_algo = cert["KeyAlgorithm"]
-                days_remaining = (cert["NotAfter"] - datetime.now(timezone.utc)).days
-                in_use_count = len(cert["InUseBy"])
-                findings = []
 
-                print(
-                    f"{region} | {domain} | {status} | {type} | {key_algo} | {days_remaining} days remaining | In use: {in_use_count}")
+def findings(cert: dict, now: datetime, days: int) -> list[str]:
+    reasons = []
 
-                if days_remaining < 0:
-                    findings.append("expired")
-                elif args.days > days_remaining:
-                    findings.append(f"expiring in {days_remaining} days")
+    if "NotAfter" not in cert:
+        reasons.append(f"not issued ({cert['Status']})")
+    else:
+        days_remaining = (cert["NotAfter"] - now).days
+        if days_remaining < 0:
+            reasons.append("expired")
+        elif days_remaining < days:
+            reasons.append(f"expiring in {days_remaining} days")
 
-                if not in_use_count:
-                    findings.append("unused")
+    if not cert.get("InUseBy"):
+        reasons.append("unused")
 
-                if cert["KeyAlgorithm"] == "RSA-1024":
-                    findings.append("weak key")
+    if cert["KeyAlgorithm"] == "RSA-1024":
+        reasons.append("weak key")
 
-                if cert["RenewalEligibility"] == "INELIGIBLE":
-                    findings.append("not renewal eligible")
+    if cert.get("RenewalEligibility") == "INELIGIBLE":
+        reasons.append("not renewal eligible")
 
-                if findings:
-                    message = "findings: "
-                    message += ", ".join(findings)
-                    found = True
-                    print(message)
-                    flagged_cnt += 1
+    return reasons
 
-                count += 1
 
-    except (ClientError, BotoCoreError) as e:
-        errors.append((region, e))
-
-logging.info(f"Count: {count}")
-logging.info(f"Flagged Count: {flagged_cnt}")
-
-if errors:
-    for region, error in errors:
-        logging.error(f"{region} | {error}")
-
-    sys.exit(2)
-
-sys.exit(1) if found else sys.exit(0)
 def main() -> None:
-    pass
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+    logging.getLogger("botocore").setLevel(logging.WARNING)
+
+    args = parse_args()
+    check_account(boto3.client("sts"))
+
+    now = datetime.now(timezone.utc)
+    count = 0
+    flagged_cnt = 0
+    errors = []
+
+    for region in args.regions:
+        try:
+            acm = boto3.client("acm", region_name=region)
+            certs = get_certs(acm)
+        except (ClientError, BotoCoreError) as e:
+            errors.append((region, e))
+            continue
+
+        for cert in certs:
+            if "NotAfter" in cert:
+                days_text = f"{(cert['NotAfter'] - now).days} days remaining"
+            else:
+                days_text = "n/a"
+            print(
+                f"{region} | {cert['DomainName']} | {cert['Status']} | {cert['Type']} | "
+                f"{cert['KeyAlgorithm']} | {days_text} | In use: {len(cert.get('InUseBy', []))}")
+
+            reasons = findings(cert, now, args.days)
+            if reasons:
+                print(f"  findings: {', '.join(reasons)}")
+                flagged_cnt += 1
+
+            count += 1
+
+    logging.info(f"Count: {count}")
+    logging.info(f"Flagged Count: {flagged_cnt}")
+
+    if errors:
+        for region, error in errors:
+            logging.error(f"{region} | {error}")
+        sys.exit(2)
+
+    sys.exit(1 if flagged_cnt else 0)
+
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()
