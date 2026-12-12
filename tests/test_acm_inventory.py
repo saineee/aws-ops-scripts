@@ -16,3 +16,15 @@ def test_findings_expiring_cert():
     reasons = findings(cert, NOW, 30)
 
     assert reasons == ["expiring in 5 days"]
+
+def test_findings_not_issued_cert():
+    cert = {
+        "Status": "PENDING_VALIDATION",
+        "InUseBy": ["arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/test/abc"],
+        "KeyAlgorithm": "RSA-2048",
+        "RenewalEligibility": "ELIGIBLE",
+    }
+
+    reasons = findings(cert, NOW, 30)
+
+    assert reasons == ["not issued (PENDING_VALIDATION)"]
